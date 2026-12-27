@@ -13,7 +13,9 @@ if errorlevel 1 (
   exit /b 1
 )
 
+rem 后端在 backend\ 目录里；数据目录默认是工程根目录下的 data\。
+cd /d "%~dp0backend"
 echo 正在启动学伴：http://127.0.0.1:%XUEBAN_PORT%/
 echo 关闭这个窗口，服务就会停止。
-uv run uvicorn xueban.main:create_app --factory --host 127.0.0.1 --port %XUEBAN_PORT%
+uv run uvicorn app.main:create_app --factory --host 127.0.0.1 --port %XUEBAN_PORT%
 pause
