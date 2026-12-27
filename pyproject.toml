@@ -1,0 +1,36 @@
+[project]
+name = "xueban-henan"
+version = "0.1.0"
+description = "学伴：面向河南省中小学的 AI 学习辅导网页应用（多账号）"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "sqlalchemy>=2.0.30",
+    "pydantic>=2.7",
+    "httpx>=0.27",
+    "pyyaml>=6.0",
+    "python-multipart>=0.0.9",
+    "cryptography>=42",
+    "pillow>=10.3",
+]
+
+[project.optional-dependencies]
+postgres = ["psycopg[binary]>=3.1"]
+
+[dependency-groups]
+dev = ["pytest>=8.0"]
+
+# 只作为应用运行，不安装成包（避免在中文路径下生成 .pth 文件导致的解码问题）。
+[tool.uv]
+package = false
+
+# 国内网络下载 PyPI 较慢，使用中科大镜像；海外部署可删掉这一段。
+[[tool.uv.index]]
+name = "mirror"
+url = "https://mirrors.ustc.edu.cn/pypi/simple"
+default = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
