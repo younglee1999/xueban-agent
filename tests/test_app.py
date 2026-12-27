@@ -1,16 +1,21 @@
 from __future__ import annotations
 
+import asyncio
+import io
+import socket
+
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 
+from xueban.api import account
 from xueban.config import Settings
-from xueban.llm import MockModel, _calc
+from xueban.llm import LLMError, MockModel, _calc, ensure_public_host
 from xueban.main import create_app
 
 
-@pytest.fixture
-def app(tmp_path):
-    settings = Settings(
+def make_settings(tmp_path, **overrides) -> Settings:
+    values = dict(
         data_dir=tmp_path,
         database_url=f"sqlite:///{(tmp_path / 'test.db').as_posix()}",
         secret_key="test-secret",
@@ -18,7 +23,20 @@ def app(tmp_path):
         session_days=1,
         allow_signup=True,
     )
-    return create_app(settings, model_override=MockModel(seed=7))
+    values.update(overrides)
+    return Settings(**values)
+
+
+@pytest.fixture(autouse=True)
+def _reset_login_failures():
+    account._failures.clear()
+    yield
+    account._failures.clear()
+
+
+@pytest.fixture
+def app(tmp_path):
+    return create_app(make_settings(tmp_path), model_override=MockModel(seed=7))
 
 
 def signup(app, account: str) -> TestClient:
@@ -152,3 +170,84 @@ def test_parent_card(app):
     assert answered["result"] == "partial"
     report = client.get(f"/api/children/{child_id}/report").json()
     assert report["parent_cards"]["answered"] == 1
+
+
+def test_model_url_cannot_point_to_private_network(app):
+    client = signup(app, "alice")
+    for url in ("http://127.0.0.1:11434/v1", "http://localhost:8000", "http://169.254.169.254/latest", "http://[::1]/v1", "http://10.0.0.8/v1", "ftp://api.example.com"):
+        response = client.put("/api/settings/model", json={"base_url": url, "model": "m", "api_key": "k"})
+        assert response.status_code == 422, url
+    ok = client.put("/api/settings/model", json={"base_url": "https://api.example.com/v1", "model": "m", "api_key": "k"})
+    assert ok.status_code == 200
+
+
+def test_private_model_url_allowed_when_configured(tmp_path):
+    app = create_app(make_settings(tmp_path, allow_private_model_url=True), model_override=MockModel(seed=7))
+    client = signup(app, "alice")
+    response = client.put("/api/settings/model", json={"base_url": "http://127.0.0.1:11434/v1", "model": "m", "api_key": "k"})
+    assert response.status_code == 200
+
+
+def test_domain_resolving_to_private_address_is_blocked(monkeypatch):
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **k: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.1.2.3", 443))])
+    with pytest.raises(LLMError):
+        asyncio.run(ensure_public_host("https://evil.example.com/v1", False))
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **k: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443))])
+    asyncio.run(ensure_public_host("https://api.example.com/v1", False))
+
+
+def test_wrong_passwords_lock_only_that_source(app):
+    signup(app, "alice")
+    attacker = TestClient(app, client=("203.0.113.9", 50000))
+    for _ in range(account.MAX_FAILURES):
+        assert attacker.post("/api/auth/login", json={"account": "alice", "password": "bad-pass"}).status_code == 401
+    assert attacker.post("/api/auth/login", json={"account": "alice", "password": "password123"}).status_code == 429
+    parent = TestClient(app, client=("198.51.100.7", 50000))
+    assert parent.post("/api/auth/login", json={"account": "alice", "password": "password123"}).status_code == 200
+
+
+def _png() -> bytes:
+    buffer = io.BytesIO()
+    Image.new("RGB", (40, 20), "white").save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def test_deleting_child_removes_photos(app, tmp_path):
+    client = signup(app, "alice")
+    child_id = add_child(client)
+    created = client.post(
+        f"/api/children/{child_id}/ask",
+        data={"subject": "math", "text": "计算 1 + 2 = ?"},
+        files={"image": ("q.png", _png(), "image/png")},
+    )
+    assert created.status_code == 200, created.text
+    photos = list((tmp_path / "uploads").rglob("*.jpg"))
+    assert len(photos) == 1
+    assert client.delete(f"/api/children/{child_id}").status_code == 200
+    assert not photos[0].exists()
+
+
+class _DisagreeingModel(MockModel):
+    """两次求解给出不同答案，并且“答案比对”这一步调用失败。"""
+
+    def __init__(self) -> None:
+        super().__init__(seed=1)
+        self.solves = 0
+
+    async def chat(self, task, messages, *, json_mode, temperature, context):
+        if task == "judge":
+            raise LLMError("比对接口超时")
+        if task == "solver":
+            self.solves += 1
+            return f'{{"ok": true, "answer": "{40 + self.solves}", "steps": [], "key_idea": ""}}'
+        return await super().chat(task, messages, json_mode=json_mode, temperature=temperature, context=context)
+
+
+def test_confirm_survives_judge_failure(tmp_path):
+    app = create_app(make_settings(tmp_path), model_override=_DisagreeingModel())
+    client = signup(app, "alice")
+    child_id = add_child(client)
+    thread = client.post(f"/api/children/{child_id}/ask", data={"subject": "math", "text": "计算 12 + 30 = ?"}).json()["thread"]
+    ready = client.put(f"/api/ask/{thread['id']}/confirm", json={"stem": thread["stem"]})
+    assert ready.status_code == 200, ready.text
+    assert ready.json()["check_state"] == "arbitrated"

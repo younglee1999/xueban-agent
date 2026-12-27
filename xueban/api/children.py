@@ -9,8 +9,8 @@ from sqlalchemy.orm import Session
 
 from ..curriculum import GRADE_NAMES, grade_name, stage_of
 from ..deps import current_user, get_db, own_child
-from ..models import Child, User
-from ..services import report
+from ..models import AskThread, Child, User
+from ..services import asking, report
 
 router = APIRouter(prefix="/api", tags=["children"])
 
@@ -67,10 +67,15 @@ def edit_child(child_id: int, body: ChildIn, db: Session = Depends(get_db), user
 
 
 @router.delete("/children/{child_id}")
-def delete_child(child_id: int, db: Session = Depends(get_db), user: User = Depends(current_user)):
+def delete_child(
+    child_id: int, request: Request, db: Session = Depends(get_db), user: User = Depends(current_user)
+):
     child = own_child(db, child_id, user)
+    # 学习记录随档案级联删除；作业照片在磁盘上，要单独删掉，不留下未成年人的照片。
+    images = list(db.scalars(select(AskThread.image_path).where(AskThread.child_id == child.id)))
     db.delete(child)
     db.commit()
+    asking.remove_images(images, request.app.state.settings.upload_dir)
     return {"ok": True}
 
 

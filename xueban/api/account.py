@@ -7,19 +7,24 @@ from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..deps import COOKIE_NAME, chat_model, current_user, get_db, model_config
-from ..llm import LLMError, OpenAICompatModel, ask_json
+from ..llm import LLMError, OpenAICompatModel, ask_json, model_url_problem
 from ..models import LoginSession, ModelSetting, User, utcnow
 from ..security import hash_password, mask_key, new_token, token_digest, verify_password
 
 router = APIRouter(prefix="/api", tags=["account"])
 
+# 密码错误计数按“来源 IP + 账号”统计，别人无法靠故意输错锁住某位家长的账号；
+# 同一 IP 对所有账号的错误总数另有上限，防止换着账号试密码。
 MAX_FAILURES = 5
+MAX_IP_FAILURES = 30
 LOCK_SECONDS = 600
-_failures: dict[str, list[float]] = {}
+_MAX_TRACKED = 10000
+_failures: dict[tuple[str, ...], list[float]] = {}
 
 MODEL_PRESETS = [
     {"name": "DeepSeek", "base_url": "https://api.deepseek.com", "model": "deepseek-chat", "vision": False},
@@ -49,6 +54,7 @@ class ModelIn(BaseModel):
 def _start_session(request: Request, response: Response, db: Session, user: User) -> None:
     settings = request.app.state.settings
     token = new_token()
+    db.execute(delete(LoginSession).where(LoginSession.expires_at < utcnow()))
     db.add(
         LoginSession(
             token_digest=token_digest(token),
@@ -68,11 +74,34 @@ def _start_session(request: Request, response: Response, db: Session, user: User
     )
 
 
-def _locked(account: str) -> bool:
+def _client_ip(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
+
+
+def _recent(key: tuple[str, ...], now: float) -> list[float]:
+    recent = [t for t in _failures.get(key, []) if now - t < LOCK_SECONDS]
+    if recent:
+        _failures[key] = recent
+    else:
+        _failures.pop(key, None)
+    return recent
+
+
+def _locked(ip: str, account: str) -> bool:
     now = time.time()
-    recent = [t for t in _failures.get(account, []) if now - t < LOCK_SECONDS]
-    _failures[account] = recent
-    return len(recent) >= MAX_FAILURES
+    return (
+        len(_recent(("account", ip, account), now)) >= MAX_FAILURES
+        or len(_recent(("ip", ip), now)) >= MAX_IP_FAILURES
+    )
+
+
+def _record_failure(ip: str, account: str) -> None:
+    now = time.time()
+    if len(_failures) > _MAX_TRACKED:
+        for key in list(_failures):
+            _recent(key, now)
+    for key in (("account", ip, account), ("ip", ip)):
+        _failures.setdefault(key, []).append(now)
 
 
 def _me(request: Request, db: Session, user: User) -> dict:
@@ -93,7 +122,12 @@ def register(body: Register, request: Request, response: Response, db: Session =
         raise HTTPException(status.HTTP_409_CONFLICT, "这个账号已经注册过了")
     user = User(account=account, password_hash=hash_password(body.password), display_name=body.name.strip())
     db.add(user)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        # 两个请求同时注册同一个账号：唯一约束兜底。
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, "这个账号已经注册过了") from None
     _start_session(request, response, db, user)
     return _me(request, db, user)
 
@@ -101,13 +135,14 @@ def register(body: Register, request: Request, response: Response, db: Session =
 @router.post("/auth/login")
 def login(body: Login, request: Request, response: Response, db: Session = Depends(get_db)):
     account = body.account.strip().lower()
-    if _locked(account):
+    ip = _client_ip(request)
+    if _locked(ip, account):
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "密码错误次数太多，请 10 分钟后再试")
     user = db.scalar(select(User).where(User.account == account))
     if user is None or not verify_password(body.password, user.password_hash):
-        _failures.setdefault(account, []).append(time.time())
+        _record_failure(ip, account)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "账号或密码不正确")
-    _failures.pop(account, None)
+    _failures.pop(("account", ip, account), None)
     _start_session(request, response, db, user)
     return _me(request, db, user)
 
@@ -146,8 +181,10 @@ def get_model(request: Request, db: Session = Depends(get_db), user: User = Depe
 def put_model(
     body: ModelIn, request: Request, db: Session = Depends(get_db), user: User = Depends(current_user)
 ):
-    if body.base_url and not body.base_url.startswith(("https://", "http://")):
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "接口地址要以 https:// 开头")
+    if body.base_url.strip():
+        problem = model_url_problem(body.base_url.strip(), request.app.state.settings.allow_private_model_url)
+        if problem:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, problem)
     row = db.get(ModelSetting, user.id)
     if row is None:
         row = ModelSetting(user_id=user.id)
@@ -169,7 +206,9 @@ async def test_model(request: Request, db: Session = Depends(get_db), user: User
     started = time.perf_counter()
     try:
         await ask_json(
-            OpenAICompatModel(config, timeout=60),
+            OpenAICompatModel(
+                config, timeout=60, allow_private=request.app.state.settings.allow_private_model_url
+            ),
             "ping",
             '你是连通性测试助手。只输出 JSON：{"ok": true}',
             "测试连接",

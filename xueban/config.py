@@ -25,6 +25,8 @@ class Settings:
     secure_cookie: bool
     session_days: int
     allow_signup: bool
+    # 是否允许模型接口地址指向本机或内网（如本地 Ollama）。公网部署保持关闭，防止被用来探测内网。
+    allow_private_model_url: bool = False
 
     @property
     def upload_dir(self) -> Path:
@@ -44,6 +46,7 @@ class Settings:
             secure_cookie=_flag("XUEBAN_SECURE_COOKIE", False),
             session_days=int(os.environ.get("XUEBAN_SESSION_DAYS", "14")),
             allow_signup=_flag("XUEBAN_ALLOW_SIGNUP", True),
+            allow_private_model_url=_flag("XUEBAN_ALLOW_PRIVATE_MODEL_URL", False),
         )
 
 

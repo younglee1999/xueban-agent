@@ -72,7 +72,8 @@ async def ask(
     curriculum = request.app.state.curriculum
     if subject not in curriculum.subjects:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "没有这个学科")
-    data = await image.read() if image is not None and image.filename else None
+    # 只多读 1 个字节，够判断“超过上限”即可，不把超大文件整个读进内存。
+    data = await image.read(asking.MAX_IMAGE_BYTES + 1) if image is not None and image.filename else None
     thread, note = await asking.create_thread(
         db,
         chat_model(request, db, user),

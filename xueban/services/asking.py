@@ -52,6 +52,20 @@ def save_image(data: bytes, folder: Path) -> str:
     return str(path)
 
 
+def remove_images(paths: list[str], upload_root: Path) -> None:
+    """删除作业照片文件；只删上传目录里的文件，删不掉也不影响主流程。"""
+    root = upload_root.resolve()
+    for raw in paths:
+        if not raw:
+            continue
+        path = Path(raw).resolve()
+        if path.is_file() and path.is_relative_to(root):
+            try:
+                path.unlink()
+            except OSError:
+                pass
+
+
 def image_data_url(path: str) -> str:
     encoded = base64.b64encode(Path(path).read_bytes()).decode("ascii")
     return f"data:image/jpeg;base64,{encoded}"
@@ -152,7 +166,11 @@ async def confirm_and_solve(
     good = [result for result in (first, second) if result.get("ok") and str(result.get("answer", "")).strip()]
     chosen: dict | None = None
     if len(good) == 2:
-        same, reason = await answers_match(model, stem, str(first["answer"]), str(second["answer"]))
+        try:
+            same, reason = await answers_match(model, stem, str(first["answer"]), str(second["answer"]))
+        except LLMError:
+            # 比对这一步调用失败时不要让整道题失败，按“不一致”交给第三次求解裁决。
+            same, reason = False, "自动比对失败"
         if same:
             chosen, thread.check_state = first, "verified"
         else:

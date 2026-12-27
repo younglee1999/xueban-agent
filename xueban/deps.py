@@ -74,4 +74,6 @@ def chat_model(request: Request, db: Session, user: User) -> ChatModel:
     if override is not None:
         return override
     config = model_config(request, db, user)
-    return OpenAICompatModel(config) if config.ready else MockModel()
+    if not config.ready:
+        return MockModel()
+    return OpenAICompatModel(config, allow_private=request.app.state.settings.allow_private_model_url)

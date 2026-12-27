@@ -4,7 +4,7 @@
 
 ## 功能
 
-- **账号**：注册、登录、退出；密码 scrypt 哈希存储，登录态为 HttpOnly Cookie；连续输错 5 次锁定 10 分钟。
+- **账号**：注册、登录、退出；密码 scrypt 哈希存储，登录态为 HttpOnly Cookie；同一来源 IP 对同一账号连续输错 5 次锁定 10 分钟（同一 IP 累计输错 30 次也会锁定），别人无法靠故意输错锁住你的账号。
 - **孩子档案**：一个账号最多 5 个孩子，按年级（1–12）匹配学科与知识点。
 - **河南大纲知识库**：数学、语文、英语、物理、化学，共 825 个知识点（初稿），按河南在用教材的内容顺序整理，见 `xueban/curriculum/data/henan/`。
 - **练习**：选知识点和难度出题。每道题由命题、独立复核两次求解，答案一致才给孩子；支持三级提示、看解答、自动批改。
@@ -42,12 +42,14 @@ uv run pytest
 | `XUEBAN_SECURE_COOKIE` | `0` | 使用 HTTPS 时设为 `1` |
 | `XUEBAN_SESSION_DAYS` | `14` | 登录有效天数 |
 | `XUEBAN_ALLOW_SIGNUP` | `1` | 设为 `0` 关闭公开注册 |
+| `XUEBAN_ALLOW_PRIVATE_MODEL_URL` | `0` | 设为 `1` 才允许模型接口地址指向本机或内网（如本地 Ollama `http://127.0.0.1:11434/v1`）；**公网部署保持 `0`**，防止用户借模型地址探测服务器内网 |
 
 ## 公网部署要点
 
 1. 设置 `XUEBAN_SECRET_KEY`、`XUEBAN_SECURE_COOKIE=1`，建议使用 PostgreSQL。
 2. 用 Nginx/Caddy 反向代理并配置 HTTPS，后端监听 `127.0.0.1`：
    `uv run uvicorn xueban.main:create_app --factory --host 127.0.0.1 --port 8100 --proxy-headers`
+   （`--proxy-headers` 让后端拿到用户真实 IP，登录锁定按 IP 计数依赖它。）
 3. 定期备份数据库和 `uploads/` 目录。
 4. 大陆服务器需完成 ICP 备案；应用会收集未成年人的学习数据和作业照片，上线前请准备隐私政策、监护人同意等合规材料。
 
