@@ -44,7 +44,7 @@ async def answers_match(
 def _brief(curriculum: Curriculum, point: Point) -> str:
     subject = curriculum.subjects[point.subject]
     return (
-        f"地区：{subject.region}\n学段：{stage_of(point.grade)}\n年级：{grade_name(point.grade)}\n"
+        f"学段：{stage_of(point.grade)}\n年级：{grade_name(point.grade)}\n"
         f"学科：{subject.name}\n单元：{point.unit}\n知识点：{point.name}"
     )
 
@@ -121,7 +121,7 @@ async def create_exercise(
             review_of=review_of.id if review_of is not None else None,
         )
         db.add(exercise)
-        db.commit()
+        h.commit(db)
         return exercise
     raise ServiceError(f"这道题连续 {MAX_ROUNDS} 次没有通过核验，请稍后重试或换个知识点。原因：{feedback}")
 
@@ -183,7 +183,7 @@ async def grade(db: Session, h: Harness, child: Child, exercise: Exercise, answe
         source = db.get(Mistake, exercise.review_of)
         if source is not None:
             mistakes.settle(source, verdict == "correct" and exercise.hints_used <= 1)
-    db.commit()
+    h.commit(db)
     return {"verdict": verdict, "feedback": feedback, "finished": exercise.finished, "tier_change": tier_change}
 
 
@@ -201,7 +201,8 @@ async def hint(db: Session, h: Harness, exercise: Exercise, level: int) -> str:
         ref=f"exercise:{exercise.id}",
     )
     exercise.hints_used = max(exercise.hints_used, level)
-    db.commit()
+    exercise.last_hint = result.hint
+    h.commit(db)
     return result.hint
 
 

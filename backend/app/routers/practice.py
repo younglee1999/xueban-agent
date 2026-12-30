@@ -35,6 +35,7 @@ def exercise_view(db: Session, curriculum: Curriculum, exercise: Exercise) -> di
     open_answer = exercise.finished or exercise.revealed
     return {
         "id": exercise.id,
+        "child_id": exercise.child_id,
         "subject": exercise.subject,
         "kp_id": exercise.kp_id,
         "kp_name": point.name if point else exercise.kp_id,
@@ -44,6 +45,7 @@ def exercise_view(db: Session, curriculum: Curriculum, exercise: Exercise) -> di
         "stem": exercise.stem,
         "check_note": exercise.check_note,
         "hints_used": exercise.hints_used,
+        "last_hint": exercise.last_hint,
         "finished": exercise.finished,
         "revealed": exercise.revealed,
         "review_of": exercise.review_of,

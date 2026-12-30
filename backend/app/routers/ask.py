@@ -35,6 +35,7 @@ def thread_view(db: Session, curriculum: Curriculum, thread: AskThread, *, full:
     open_answer = thread.revealed or thread.solved
     view = {
         "id": thread.id,
+        "child_id": thread.child_id,
         "subject": thread.subject,
         "stem": thread.stem,
         "status": thread.status,
@@ -136,4 +137,4 @@ def thread_image(thread_id: int, request: Request, db: Session = Depends(get_db)
     upload_root = request.app.state.settings.upload_dir.resolve()
     if path is None or not path.is_file() or not path.resolve().is_relative_to(upload_root):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "没有图片")
-    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, no-store"})

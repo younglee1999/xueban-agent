@@ -90,7 +90,7 @@ class OpenAICompatModel(ChatModel):
             raise LLMError(f"连接模型接口失败：{type(error).__name__}", retryable=True) from error
         if response.status_code >= 400:
             retryable = response.status_code == 429 or response.status_code >= 500
-            raise LLMError(f"模型接口返回 {response.status_code}：{response.text[:200]}", retryable=retryable)
+            raise LLMError(f"模型接口返回 {response.status_code}，请检查模型配置和服务状态", retryable=retryable)
         try:
             return response.json()["choices"][0]["message"].get("content") or ""
         except (ValueError, KeyError, IndexError) as error:

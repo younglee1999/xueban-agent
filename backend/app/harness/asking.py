@@ -96,24 +96,32 @@ async def create_thread(
         raise ServiceError("请拍一张题目照片，或者把题目打出来")
     thread = AskThread(child_id=child.id, subject=subject, stem=text, status="confirm")
     note = "请确认题目文字是否正确，有错就直接修改。"
-    if image:
-        thread.image_path = save_image(image, upload_dir / str(child.user_id))
-        if not text:
-            if h.vision:
+    saved = ""
+    try:
+        if image:
+            if not text and h.vision:
+                await h.reserve()
+            saved = save_image(image, upload_dir / str(child.user_id))
+            thread.image_path = saved
+            if not text and h.vision:
                 read = await h.call(
                     roles.READER,
                     "识别这张图片里的题目。",
-                    images=[image_data_url(thread.image_path)],
+                    images=[image_data_url(saved)],
                     guard=guards.check_reading,
                     fallback=guards.reading_fallback,
                 )
                 thread.stem = read.stem
                 if read.unclear or read.note:
                     note = f"{read.note or '有些地方没看清'}。请对照照片核对题目文字。"
-            else:
+            elif not text:
                 note = "当前模型不能识别图片，请对照照片把题目文字输入进来。"
-    db.add(thread)
-    db.commit()
+        db.add(thread)
+        h.commit(db, billable=bool(thread.stem.strip()))
+    except (Exception, asyncio.CancelledError):
+        if saved:
+            remove_images([saved], upload_dir)
+        raise
     return thread, note
 
 
@@ -156,6 +164,7 @@ async def confirm_and_solve(
         raise ServiceError("题目文字不能为空")
     if thread.status != "confirm":
         raise ServiceError("这道题已经确认过了")
+    await h.reserve()
     thread.stem = stem
     ref = f"ask:{thread.id}"
     first, second = await asyncio.gather(
@@ -196,7 +205,7 @@ async def confirm_and_solve(
     thread.status = "ready"
     _say(db, thread, "system", CHECK_WORDS[thread.check_state])
     _say(db, thread, "tutor", "题目确认好了。你先自己试试：读完题，你觉得它在问什么？第一步打算怎么做？")
-    db.commit()
+    h.commit(db, billable=False)
     return thread
 
 
@@ -249,7 +258,7 @@ async def chat(
         thread.revealed = True
         if not thread.solved:
             _remember(db, child, thread, "没做出来，看了解答")
-    db.commit()
+    h.commit(db)
     return turn.reply
 
 
@@ -285,7 +294,7 @@ async def submit_answer(db: Session, h: Harness, child: Child, thread: AskThread
             weight=0.8,
         )
     _say(db, thread, "tutor", text)
-    db.commit()
+    h.commit(db, billable=False)
     return {"verdict": verdict, "message": text}
 
 

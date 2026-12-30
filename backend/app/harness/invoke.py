@@ -18,13 +18,16 @@ from typing import Any, TypeVar
 
 from pydantic import BaseModel, ValidationError
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.agents.roles import RoleSpec
+from app.agents.schemas import GradingResult, Hint, TutorTurn
+from app.harness.guards import MAX_REPLY
 from app.db.models import DecisionLog
 from app.harness.errors import Rejected
 from app.llm.base import ChatModel, ask_json
 from app.llm.types import LLMError
+from app.quota import ReplyMeter
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -74,12 +77,42 @@ class Harness:
         user_id: int,
         child_id: int | None = None,
         sleep: Sleep = asyncio.sleep,
+        meter: ReplyMeter | None = None,
+        read_session: Session | None = None,
+        verify_profile: Callable[[Session], None] | None = None,
     ) -> None:
         self.model = model
         self.sessions = sessions
         self.user_id = user_id
         self.child_id = child_id
         self._sleep = sleep
+        self.meter = meter
+        self.accepted = False
+        self._read_session = read_session
+        self._verify_profile = verify_profile
+        self._reserve_lock = asyncio.Lock()
+
+    async def reserve(self) -> None:
+        if self.meter is None:
+            return
+        async with self._reserve_lock:
+            if self.meter.hold:
+                return
+            # 释放请求的只读连接，模型等待期间不占用连接池。
+            db = self._read_session
+            if db is not None and db.in_transaction():
+                if db.new or db.dirty or db.deleted:
+                    raise RuntimeError("请在修改学习记录之前预占次数")
+                db.commit()
+            await asyncio.to_thread(self.meter.begin)
+
+    def commit(self, db: Session, *, billable: bool = True) -> None:
+        if self._verify_profile:
+            self._verify_profile(db)
+        if self.meter:
+            self.meter.commit(db, billable and self.accepted)
+        else:
+            db.commit()
 
     @property
     def is_mock(self) -> bool:
@@ -100,6 +133,7 @@ class Harness:
         fallback: T | Callable[[], T] = _NO_FALLBACK,
         ref: str = "",
     ) -> T:
+        await self.reserve()
         started = time.perf_counter()
         raw: dict | None = None
         try:
@@ -118,6 +152,7 @@ class Harness:
 
         if guard is None:
             self._log(spec, ACCEPTED, raw, proposal, [], "", started, ref)
+            self.accepted = True
             return proposal
         try:
             final, changes = guard(proposal)
@@ -125,6 +160,15 @@ class Harness:
             self._log(spec, REJECTED, raw, None, [rejected.reason], "", started, ref)
             raise
         self._log(spec, REWRITTEN if changes else ACCEPTED, raw, final, changes, "", started, ref)
+        # 空回复或直接泄露答案时，界面会改用固定文案。
+        if isinstance(proposal, Hint):
+            self.accepted = bool(proposal.hint.strip()) and proposal.hint == final.hint
+        elif isinstance(proposal, TutorTurn):
+            self.accepted = bool(proposal.reply.strip()) and final.reply.startswith(proposal.reply[:MAX_REPLY])
+        elif isinstance(proposal, GradingResult):
+            self.accepted = bool(proposal.feedback.strip()) and proposal.feedback == final.feedback
+        else:
+            self.accepted = True
         return final
 
     async def _ask(self, spec: RoleSpec, text: str, images: list[str] | None, context: dict | None) -> dict:
@@ -161,6 +205,8 @@ class Harness:
             return
         try:
             with self.sessions() as db:
+                if self._verify_profile:
+                    self._verify_profile(db)
                 db.add(
                     DecisionLog(
                         user_id=self.user_id,

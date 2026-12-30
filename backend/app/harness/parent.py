@@ -78,7 +78,7 @@ async def generate(
         questions=[q.model_dump() for q in draft.questions],
     )
     db.add(card)
-    db.commit()
+    h.commit(db)
     return card
 
 

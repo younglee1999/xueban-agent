@@ -10,6 +10,7 @@ from PIL import Image
 
 from app.routers import account
 from app.config import Settings
+from app.harness.practice import _brief
 from app.llm import LLMError, MockModel, ensure_public_host
 from app.llm.mock import _calc
 from app.main import create_app
@@ -56,6 +57,22 @@ def add_child(client: TestClient, grade: int = 7) -> int:
 def first_point(client: TestClient, child_id: int, subject: str = "math", grade: int = 7) -> str:
     units = client.get(f"/api/children/{child_id}/map", params={"subject": subject, "grade": grade}).json()["units"]
     return units[0]["points"][0]["id"]
+
+
+def test_site_identity_and_teaching_region(app):
+    client = signup(app, "parent@example.com")
+    assert app.title == "问号岛 · AI 辅助"
+    assert f"<title>{app.title}</title>" in client.get("/").text
+    curriculum = client.get("/api/curriculum").json()
+    assert curriculum["region"] == ""
+    library = app.state.curriculum
+    assert {s["id"] for s in curriculum["subjects"]} == set(library.subjects)
+    assert library.subjects["math"].region == "河南省"
+    assert first_point(client, add_child(client))
+    for subject in curriculum["subjects"]:
+        assert subject["region"] == library.subjects[subject["id"]].region
+        point = library.points_of(subject["id"], subject["grades"][0])[0]
+        assert _brief(library, point).startswith("学段：")
 
 
 def test_auth_flow(app):

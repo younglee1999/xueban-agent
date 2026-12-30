@@ -1,7 +1,7 @@
 """数据表。
 
-隔离规则：账号（User）下面挂孩子（Child），所有学习数据都挂在孩子上；
-接口层通过 deps.own_child 等函数保证只能访问自己账号下的孩子。
+家长或机构持有孩子档案，所有学习数据挂在档案上。
+孩子账号通过 ChildLogin 绑定到一个档案。
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
 
@@ -39,6 +39,9 @@ class User(Base):
     account: Mapped[str] = mapped_column(String(80), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(200))
     display_name: Mapped[str] = mapped_column(String(40), default="")
+    role: Mapped[str] = mapped_column(String(16), default="parent")
+    can_issue: Mapped[bool] = mapped_column(Boolean, default=False)
+    profile: Mapped[Child | None] = relationship(secondary="child_logins", viewonly=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
@@ -69,12 +72,21 @@ class ModelSetting(Base):
 
 class Child(Base):
     __tablename__ = "children"
+    __table_args__ = {"sqlite_autoincrement": True}
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(String(40))
     grade: Mapped[int] = mapped_column(Integer)  # 1–6 小学，7–9 初中，10–12 高中
+    login: Mapped[ChildLogin | None] = relationship(viewonly=True, lazy="selectin")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class ChildLogin(Base):
+    __tablename__ = "child_logins"
+
+    child_id: Mapped[int] = mapped_column(ForeignKey("children.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), unique=True)
 
 
 # ---------- 学习数据（都挂在孩子上） ----------
@@ -120,6 +132,7 @@ class Exercise(Base):
     check_note: Mapped[str] = mapped_column(Text, default="")
     review_of: Mapped[int | None] = mapped_column(Integer, nullable=True)  # 错题复习时指向错题
     hints_used: Mapped[int] = mapped_column(Integer, default=0)
+    last_hint: Mapped[str] = mapped_column(Text, default="")
     revealed: Mapped[bool] = mapped_column(Boolean, default=False)
     finished: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)

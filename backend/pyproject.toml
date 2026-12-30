@@ -1,7 +1,7 @@
 [project]
 name = "xueban-henan"
 version = "0.2.0"
-description = "学伴：面向河南省中小学的 AI 学习辅导网页应用（多账号）"
+description = "问号岛 · AI 辅助"
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115",

@@ -5,17 +5,18 @@ from __future__ import annotations
 import time
 from datetime import timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.deps import COOKIE_NAME, chat_model, current_user, get_db, model_config
+from app.deps import COOKIE_NAME, active_user, chat_model, current_user, get_db, manager_user, model_config
 from app.agents import roles
 from app.harness.invoke import Harness
 from app.llm import LLMError, OpenAICompatModel, model_url_problem
 from app.db.models import LoginSession, ModelSetting, User, utcnow
+from app.routers.creation import leave_studio, pop_studio_seats
 from app.security import hash_password, mask_key, new_token, token_digest, verify_password
 
 router = APIRouter(prefix="/api", tags=["account"])
@@ -35,9 +36,17 @@ MODEL_PRESETS = [
 ]
 
 
-class Register(BaseModel):
+class NewCredentials(BaseModel):
     account: str = Field(min_length=3, max_length=80)
-    password: str = Field(min_length=8, max_length=128)
+    password: str = Field(min_length=8, max_length=128, repr=False)
+
+    @field_validator("account", mode="before")
+    @classmethod
+    def normalize_account(cls, value):
+        return value.strip().lower() if isinstance(value, str) else value
+
+
+class Register(NewCredentials):
     name: str = Field(default="", max_length=40)
 
 
@@ -109,7 +118,13 @@ def _record_failure(ip: str, account: str) -> None:
 def _me(request: Request, db: Session, user: User) -> dict:
     model = chat_model(request, db, user)
     return {
-        "user": {"id": user.id, "account": user.account, "name": user.display_name or user.account},
+        "user": {
+            "id": user.id,
+            "account": user.account,
+            "name": user.profile.name if user.role == "child" else user.display_name or user.account,
+            "role": user.role,
+            "can_issue": user.can_issue,
+        },
         "model_mode": "mock" if model.is_mock else "real",
         "vision": bool(model.vision),
     }
@@ -119,7 +134,7 @@ def _me(request: Request, db: Session, user: User) -> dict:
 def register(body: Register, request: Request, response: Response, db: Session = Depends(get_db)):
     if not request.app.state.settings.allow_signup:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "暂未开放注册")
-    account = body.account.strip().lower()
+    account = body.account
     if db.scalar(select(User).where(User.account == account)):
         raise HTTPException(status.HTTP_409_CONFLICT, "这个账号已经注册过了")
     user = User(account=account, password_hash=hash_password(body.password), display_name=body.name.strip())
@@ -141,7 +156,7 @@ def login(body: Login, request: Request, response: Response, db: Session = Depen
     if _locked(ip, account):
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "密码错误次数太多，请 10 分钟后再试")
     user = db.scalar(select(User).where(User.account == account))
-    if user is None or not verify_password(body.password, user.password_hash):
+    if user is None or not verify_password(body.password, user.password_hash) or not active_user(user):
         _record_failure(ip, account)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "账号或密码不正确")
     _failures.pop(("account", ip, account), None)
@@ -150,13 +165,16 @@ def login(body: Login, request: Request, response: Response, db: Session = Depen
 
 
 @router.post("/auth/logout")
-def logout(request: Request, response: Response, db: Session = Depends(get_db)):
+def logout(request: Request, response: Response, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
     token = request.cookies.get(COOKIE_NAME)
     if token:
-        row = db.scalar(select(LoginSession).where(LoginSession.token_digest == token_digest(token)))
+        row = db.scalar(select(LoginSession).where(LoginSession.token_digest == token_digest(token)).with_for_update())
         if row is not None:
+            seats = pop_studio_seats(request, db)
             db.delete(row)
             db.commit()
+            if seats:
+                background_tasks.add_task(leave_studio, seats)
     response.delete_cookie(COOKIE_NAME, path="/")
     return {"ok": True}
 
@@ -167,7 +185,7 @@ def me(request: Request, db: Session = Depends(get_db), user: User = Depends(cur
 
 
 @router.get("/settings/model")
-def get_model(request: Request, db: Session = Depends(get_db), user: User = Depends(current_user)):
+def get_model(request: Request, db: Session = Depends(get_db), user: User = Depends(manager_user)):
     config = model_config(request, db, user)
     return {
         "base_url": config.base_url,
@@ -181,7 +199,7 @@ def get_model(request: Request, db: Session = Depends(get_db), user: User = Depe
 
 @router.put("/settings/model")
 def put_model(
-    body: ModelIn, request: Request, db: Session = Depends(get_db), user: User = Depends(current_user)
+    body: ModelIn, request: Request, db: Session = Depends(get_db), user: User = Depends(manager_user)
 ):
     if body.base_url.strip():
         problem = model_url_problem(body.base_url.strip(), request.app.state.settings.allow_private_model_url)
@@ -201,7 +219,7 @@ def put_model(
 
 
 @router.post("/settings/model/test")
-async def test_model(request: Request, db: Session = Depends(get_db), user: User = Depends(current_user)):
+async def test_model(request: Request, db: Session = Depends(get_db), user: User = Depends(manager_user)):
     config = model_config(request, db, user)
     if not config.ready:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "请先填写接口地址、模型名和密钥")

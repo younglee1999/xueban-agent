@@ -46,7 +46,7 @@ def leaks_answer(text: str, answer: str, stem: str = "") -> bool:
 
 
 def check_draft(draft: DraftQuestion) -> tuple[DraftQuestion, list[str]]:
-    if not draft.stem or not draft.answer:
+    if not draft.stem.strip() or not draft.answer.strip():
         raise Rejected("新题缺少题干或答案")
     changes: list[str] = []
     if len(draft.steps) > MAX_STEPS:
@@ -75,14 +75,14 @@ def check_grading(result: GradingResult, *, answer: str, stem: str) -> tuple[Gra
     if result.verdict != "correct" and leaks_answer(result.feedback, answer, stem):
         changes.append("还没做对，评语里却直接写出了答案，已换成不含答案的评语")
         result = result.model_copy(update={"feedback": "还没完全对，再检查一下过程，或者点“提示”。"})
-    if not result.feedback:
+    if not result.feedback.strip():
         result = result.model_copy(update={"feedback": "答对了！" if result.verdict == "correct" else "再检查一下过程。"})
         changes.append("评语为空，补了一句")
     return result, changes
 
 
 def check_hint(hint: Hint, *, answer: str, stem: str, level: int) -> tuple[Hint, list[str]]:
-    if not hint.hint:
+    if not hint.hint.strip():
         return Hint(hint=hint_text(level)), ["提示为空，用了预设提示"]
     if leaks_answer(hint.hint, answer, stem):
         return Hint(hint=hint_text(level)), ["提示里直接说出了最终答案，已换成预设提示"]
@@ -92,7 +92,7 @@ def check_hint(hint: Hint, *, answer: str, stem: str, level: int) -> tuple[Hint,
 def check_tutor(turn: TutorTurn, *, answer: str, stem: str, reveal: bool) -> tuple[TutorTurn, list[str]]:
     changes: list[str] = []
     reply = turn.reply
-    if not reply:
+    if not reply.strip():
         reply = "我们换个角度想想：题目里哪个条件还没用上？"
         changes.append("回复为空，用了预设的话")
     elif not reveal and leaks_answer(reply, answer, stem):

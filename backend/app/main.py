@@ -15,7 +15,7 @@ from app.db.migrations import upgrade
 from app.harness.errors import ServiceError
 from app.kb import Curriculum
 from app.llm import ChatModel, LLMError
-from app.routers import account, ask, children, parent, practice
+from app.routers import account, ask, children, creation, parent, practice, quota
 from app.security import KeyBox
 
 FRONTEND_DIR = ROOT / "frontend"
@@ -30,7 +30,7 @@ def create_app(settings: Settings | None = None, model_override: ChatModel | Non
     if added:
         logger.info("数据库已自动补列：%s", "、".join(added))
 
-    app = FastAPI(title="学伴", version=__version__, docs_url="/api/docs", openapi_url="/api/openapi.json")
+    app = FastAPI(title="问号岛 · AI 辅助", version=__version__, docs_url="/api/docs", openapi_url="/api/openapi.json")
     app.state.settings = settings
     app.state.engine = engine
     app.state.sessions = make_sessionmaker(engine)
@@ -60,7 +60,7 @@ def create_app(settings: Settings | None = None, model_override: ChatModel | Non
     def health():
         return {"status": "ok", "version": __version__}
 
-    for module in (account, children, practice, ask, parent):
+    for module in (account, children, practice, ask, parent, creation, quota):
         app.include_router(module.router)
 
     app.mount("/", StaticFiles(directory=FRONTEND_DIR, html=True), name="frontend")

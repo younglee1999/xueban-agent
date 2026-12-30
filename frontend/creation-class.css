@@ -1,0 +1,96 @@
+html[data-classroom] {
+  --space: #191733;
+  --deck: #2b284e;
+  --rim: #655c89;
+  --star: #fffbf5;
+  --dim: #d3ceef;
+  --mint: #68f0ce;
+  --gold: #ffca50;
+  --ink: #231e43;
+  --blue: #523bb4;
+  --line: #c9c5de;
+  --pale: #efecff;
+  --panel: #fffdf9;
+  --edge: #100e2b;
+  --key: inset 0 3px #ffffff70, 0 3px var(--edge);
+  min-height: 100%;
+  background: radial-gradient(ellipse at 73% 58%, #392c75, transparent 49%),
+    radial-gradient(#aaa9ff60 1px, transparent 1.2px) 4px 3px / 43px 43px, var(--space);
+}
+[data-classroom] body { background: transparent; color: var(--ink); accent-color: var(--blue) }
+[data-classroom]:not([data-exercise]) header { background: var(--space); border-bottom: 2px solid #4f4a70 }
+[data-classroom] :is(.brand, header > b) { color: var(--star); text-shadow: 2px 2px #ed6385; font-weight: 900 }
+[data-classroom] :is(.brand small, .title .sub, .stage .hint, .progress, #who, footer) { color: var(--dim); text-shadow: none }
+[data-classroom] :is(.stageHead, #heading) { color: var(--star); text-shadow: 3px 3px #7a51b9 }
+[data-classroom] :is(.stageHead h2, #heading)::before, [data-exercise] header b::before {
+  content: ""; display: inline-block; width: 1em; height: .91em; margin-right: .42em;
+  vertical-align: -.02em; background: #ff719b; border-radius: 0;
+  clip-path: polygon(0 17%,14% 17%,14% 0,43% 0,43% 17%,57% 17%,57% 0,86% 0,86% 17%,100% 17%,100% 50%,86% 50%,86% 67%,71% 67%,71% 83%,57% 83%,57% 100%,43% 100%,43% 83%,29% 83%,29% 67%,14% 67%,14% 50%,0 50%);
+}
+[data-classroom] :is(.panel, .task, .box, dialog, article > section, aside > div) {
+  color: var(--ink); background: var(--panel); border: 2px solid var(--edge);
+  border-radius: 7px; box-shadow: 0 4px var(--edge);
+}
+[data-classroom] :is(dialog, .box) { border-top: 6px solid var(--mint); box-shadow: 5px 6px var(--edge) }
+[data-classroom] dialog::backdrop, [data-classroom] .over { background: #0e0b28ba }
+[data-classroom] :is(#joinError, #obsError) { color: #a22444; font-weight: 700 }
+[data-classroom] :is(.card, .originCard, .aiBox, #lessonCue, #follow, .tile, #brief, #exchange pre) { border-radius: 5px; background: var(--pale) }
+[data-classroom] :is(input, textarea, select, #theme input, #lessonCue input) { border-radius: 4px; border-color: #a39bbf }
+[data-classroom] :is(button, input, textarea, select, summary):focus-visible { outline: 3px solid #816aff; outline-offset: 2px }
+[data-classroom] :is(header, .title, .stage, #realEntry) button:focus-visible { outline-color: var(--gold) }
+
+[data-classroom] :is(button.btn, button.primary, button.tint, #worldLaunch, #helpCue, button#observe, #full, #nextstep, #theme .btn) {
+  color: var(--ink); font-weight: 800; background: var(--key-face, var(--mint));
+  border: 2px solid var(--edge); border-radius: 5px; box-shadow: var(--key); text-shadow: none;
+}
+[data-classroom] :is(button.tint, #worldLaunch, #helpCue, #play, #nextstep, #start, #joinObs, #connect) { --key-face: var(--gold) }
+[data-classroom] :is(.btn.alt, .card.add .btn, .card.fix .btn) { --key-face: #fff }
+[data-classroom] :is(#realEntry, #net, #toast) {
+  background: var(--deck); color: var(--star); border: 1px solid var(--rim); border-radius: 5px;
+}
+[data-classroom] #worldLaunch:hover { box-shadow: var(--key) }
+[data-classroom] button:enabled:hover { filter: brightness(1.06) }
+[data-classroom] button:enabled:active { filter: brightness(.87) }
+[data-classroom] :is(.chips, #versionList) button { border-radius: 4px }
+
+[data-classroom="rhythm"] .brand svg { color: var(--mint) }
+[data-classroom="rhythm"] .task { margin-left: 1.35vw; padding-inline: clamp(14px, 1.45vw, 32px) }
+[data-classroom="rhythm"] #theme { background: transparent }
+[data-classroom="rhythm"] #pads button::before { border-radius: 2px; background: #565075 }
+[data-classroom="rhythm"] #pads button.active::before { background: var(--mint) }
+[data-classroom="rhythm"] #pads button:is([aria-current], :hover)::before { background: var(--gold) }
+[data-classroom="rhythm"] #observe.active { background: var(--gold); width: auto; padding-inline: .65em }
+[data-classroom="rhythm"] #observe.warning { background: #ffd5dc; color: #762342 }
+[data-classroom="rhythm"] .screen:not(:fullscreen, .expanded) { border-radius: 5px; box-shadow: 0 0 0 2px var(--rim), 0 6px var(--edge) }
+[data-classroom="rhythm"] :is(#full, #nextstep) { padding: .15em .6em; font-size: clamp(16px, 1.45vw, 32px) }
+[data-classroom="rhythm"] :is(#gear, #oops, #demoHint) { color: var(--dim); padding: .24em .45em; border-radius: 4px }
+[data-classroom="rhythm"] .bar :is(#gear, #oops, #demoHint):hover { background: var(--deck); color: var(--mint) }
+
+[data-classroom="studio"] .brand svg rect:first-child { fill: #7352c5; rx: 5px }
+[data-classroom="studio"] #over { color: var(--mint) }
+[data-classroom="studio"] #tabs { border-radius: 6px; background: var(--deck) }
+[data-classroom="studio"] #tabs button { color: var(--star); background: transparent; box-shadow: none }
+[data-classroom="studio"] #tabs .active { color: var(--ink); background: var(--mint) }
+[data-classroom="studio"] button { border-radius: 5px }
+[data-classroom="studio"] :is(#role, #mode, #save) { color: var(--star); background: var(--deck); border-color: var(--rim); box-shadow: 0 3px var(--edge) }
+[data-classroom="studio"] #labLaunch span { color: var(--ink) }
+[data-classroom="studio"] #theater:not(:fullscreen) { background: #232043; border-color: var(--rim) }
+[data-classroom="studio"] #screen { border-radius: 4px }
+[data-classroom="studio"] :is(#steps, #shotPick, #skills) button { background: var(--pale); color: var(--ink) }
+[data-classroom="studio"] :is(#steps, #shotPick, #skills) :is(.active, [aria-current=true]) { background: var(--blue); color: white }
+[data-classroom="studio"] :is(.pill, #follow) { color: var(--blue) }
+
+[data-classroom][data-exercise] nav span { color: var(--dim); border-color: var(--rim) }
+[data-classroom][data-exercise] nav .on { color: var(--mint); border-color: currentColor }
+[data-classroom][data-exercise] button { border-radius: 5px }
+[data-classroom][data-exercise] button[aria-pressed=true] { background: var(--blue); color: white; border-color: var(--edge) }
+[data-classroom][data-exercise] :is(#clock, .accent, summary) { color: var(--blue) }
+[data-classroom][data-exercise] aside h3 { border-left: 5px solid #8057cb; padding-left: 9px }
+
+@media (max-width: 760px) {
+  [data-classroom="rhythm"] .task { margin: 12px 4vw 16px }
+  [data-classroom="rhythm"] .actions { flex-wrap: wrap }
+  [data-classroom="rhythm"] .bar { gap: 6px }
+  [data-classroom="studio"] #tabs button { padding-inline: 3px; white-space: normal }
+  [data-classroom] :is(#worldLaunch, .btn, .title button, dialog button) { white-space: normal }
+}
